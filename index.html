@@ -279,6 +279,17 @@ async function deleteAttendance(rec){
   saveLocal();
   if(DB.mode==='firebase'){ try{ await fb.db.collection('attendance').doc(k).delete(); }catch(e){} }
 }
+async function loadAttendanceFor(code){
+  if(DB.mode!=='firebase') return;
+  try{
+    const keys=[]; for(let i=0;i<7;i++){ const d=new Date(); d.setDate(d.getDate()-i); keys.push(todayISO(d)+'_'+code); }
+    await Promise.all(keys.map(async k=>{ try{ const s=await withTimeout(fb.db.collection('attendance').doc(k).get(),5000); if(s.exists) DB.attendance[k]=s.data(); }catch(e){} }));
+  }catch(e){}
+}
+async function loadRequests(){
+  if(DB.mode!=='firebase') return;
+  try{ const s=await withTimeout(fb.db.collection('requests').get(),6000); DB.requests = s.docs.map(d=>Object.assign({id:d.id}, d.data())); }catch(e){}
+}
 async function persistAttendance(rec){
   DB.attendance[rec.date+'_'+rec.code] = rec;
   if(DB.mode==='firebase') await fb.db.collection('attendance').doc(rec.date+'_'+rec.code).set(rec,{merge:true});
@@ -312,14 +323,18 @@ function todayRec(code){
 }
 
 /* ===== تسجيل الدخول ===== */
-function loginStart(){
+async function loginStart(){
   const raw = (($('#code')||{}).value||'').trim().toLowerCase();
   S.err=null;
   const emp = DB.employees.find(e=>e.code===raw || (e.email||'').toLowerCase()===raw);
   if(!emp){ S.err='الكود الوظيفي غير موجود. راجع مدير المشروع.'; return render(); }
   if(!emp.active){ S.err='الحساب موقوف. كلّم مدير المشروع.'; return render(); }
   S.loginCode = emp.code;
-  S.loginStep = emp.resetPin ? 'reset' : (emp.pin ? 'pin' : 'set');
+  let exists = !!emp.pin;
+  if(DB.mode==='firebase' && fb && fb.auth && fb.auth.fetchSignInMethodsForEmail){
+    try{ const m = await fb.auth.fetchSignInMethodsForEmail(emp.email); exists = !!(m && m.length); }catch(e){}
+  }
+  S.loginStep = exists ? (emp.resetPin ? 'reset' : 'pin') : 'set';
   render();
 }
 async function loginWithPin(){
@@ -354,7 +369,13 @@ async function setPin(){
           else throw err;
         }
       }
-    }catch(e){ S.err='تعذّر حفظ كلمة السر: '+(e.message||''); return render(); }
+    }catch(e){
+      const c = e.code||'';
+      if(c==='auth/email-already-in-use' || c==='auth/invalid-credential' || c==='auth/invalid-login-credentials' || c==='auth/wrong-password' || c==='auth/credential-already-in-use'){
+        S.loginStep='pin'; S.err='الحساب ده متسجّل قبل كده — اكتب كلمة السر اللي اخترتها.'; return render();
+      }
+      S.err='تعذّر حفظ كلمة السر دلوقتي. جرّب تاني، أو كلّم مدير المشروع.'; return render();
+    }
   } else if(reset && oldPin !== (emp.pin||'')){ S.err='كلمة السر الحالية غير صحيحة.'; return render(); }
   emp.pin = a; emp.resetPin = false;
   await finishLogin(emp);
@@ -366,6 +387,9 @@ async function finishLogin(emp){
   try { localStorage.setItem('mmg:session', emp.code); } catch(e){}
   if(DB.mode==='firebase' && DB.pendingSync){ bootData().then(()=>{ if(S.emp) render(); }).catch(()=>{}); }
   render();
+  if(DB.mode==='firebase'){
+    Promise.all([loadAttendanceFor(emp.code), loadRequests()]).then(()=>{ if(S.emp) render(); }).catch(()=>{});
+  }
 }
 function logout(){
   S.emp=null; S.view='attend'; S.geo=null; S.msg=null; S.err=null;
@@ -422,6 +446,7 @@ function viewPinEntry(){
    '<div style="display:grid;gap:10px;margin-top:12px">'+
    '<label class="f"><span>كلمة السر (٤ أرقام)</span><input id="pin" dir="ltr" inputmode="numeric" maxlength="4" placeholder="••••"></label>'+
    '<button class="btn p" data-a="login">دخول</button>'+
+   '<button class="btn g" data-a="forgotPin">نسيت كلمة السر</button>'+
    '<button class="btn g" data-a="loginBack">تغيير الكود</button>'+
    (S.err?'<div class="err">'+esc(S.err)+'</div>':'')+'</div></div>';
 }
@@ -552,7 +577,7 @@ function viewPeople(pm){
       '<div class="grid2"><label class="f"><span>مرحّل</span><input id="e_carried" type="number" step="0.5" dir="ltr" value="'+e.carried+'"></label>'+
       '<label class="f"><span>متبقي مرحّل</span><input id="e_carriedLeft" type="number" step="0.5" dir="ltr" value="'+(e.carriedLeft||0)+'"></label></div>'+
       '<div class="seg"><button class="segbtn'+(e.active?' on':'')+'" data-a="toggleActive" data-v="'+e.code+'">الحساب '+(e.active?'مفعّل':'موقوف')+'</button></div>'+
-      '<div class="muted">كلمة السر: '+(e.pin?'معيّنة':'لم تُعيَّن بعد')+(e.resetPin?' · مطلوب تعيينها من جديد':'')+'</div>'+
+      '<div class="muted">كلمة السر: '+(e.pin?'معيّنة':'لم تُعيَّن بعد')+(e.resetPin?' · مطلوب تعيينها من جديد':'')+(e.resetRequest?' · <b>الموظف نسي كلمة السر</b>':'')+'</div>'+
       '<button class="btn g" data-a="resetPin" data-v="'+e.code+'">إعادة تعيين كلمة سر الموظف</button>'+
       '<div class="k" style="margin-top:16px">حضور وانصراف الموظف</div>'+
       attLog(e)+
@@ -653,6 +678,13 @@ const ACT = {
   loginStart(){ loginStart(); },
   login(){ loginWithPin(); },
   loginBack(){ S.loginStep='code'; S.loginCode=null; S.err=null; render(); },
+  async forgotPin(){
+    const emp = empByCode(S.loginCode); if(!emp) return render();
+    emp.resetRequest = true;
+    try{ await persistEmployee(emp); }catch(e){}
+    S.msg='تم إبلاغ مدير المشروع إنك نسيت كلمة السر — هو اللي هيعيد تعيينها لك.';
+    S.err=null; render();
+  },
   setPin(){ setPin(); },
   async saveAtt(el){
     const e = empByCode(el.dataset.v); if(!e) return;
@@ -768,7 +800,7 @@ const ACT = {
     await persistRequest(r); S.msg='تم إلغاء الاعتماد ورجوع الرصيد.'; render();
   },
   async reject(el){ await decide(el.dataset.v, false); },
-  editEmp(el){ S.editCode = el.dataset.v; S.msg=null; render(); },
+  async editEmp(el){ S.editCode = el.dataset.v; S.msg=null; render(); await loadAttendanceFor(el.dataset.v); if(S.editCode===el.dataset.v) render(); },
   cancelEmp(){ S.editCode=null; render(); },
   async saveEmp(){
     const e = empByCode(S.editCode); if(!e) return;
