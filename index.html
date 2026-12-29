@@ -82,6 +82,8 @@ label.f{display:grid;gap:6px;font-size:12.5px;color:var(--ink2)}
 .map svg{display:block;width:100%;height:auto;cursor:crosshair}
 .tblwrap{overflow-x:auto}
 thead th{border-bottom:0}
+.modal{position:fixed;inset:0;background:rgba(20,25,35,.5);z-index:9000;overflow:auto;padding:14px;display:flex;justify-content:center;align-items:flex-start}
+.modal .card{max-width:660px;width:100%;margin:20px 0 40px;box-shadow:0 18px 50px rgba(0,0,0,.25)}
 .btn.installbar{width:100%;min-height:56px;font-size:17px;font-weight:800;background:linear-gradient(160deg,#23415F,#16293d);color:#fff;border:0;border-radius:16px;margin:0 0 12px;box-shadow:0 6px 18px rgba(35,65,95,.22)}
 .btn.big{width:100%;min-height:76px;font-size:21px;font-weight:800;letter-spacing:.02em}
 .btn:disabled{opacity:.42;filter:grayscale(.2)}
@@ -685,7 +687,8 @@ function viewPeople(pm){
     '</tbody></table></div></div>';
   if(pm && S.editCode){
     const e = empByCode(S.editCode);
-    if(e) h += '<div class="card"><div style="font-weight:600">'+esc(e.name)+'</div>'+
+    if(e) h += '<div class="modal"><div class="card">'+
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start"><div style="font-weight:600">'+esc(e.name)+'</div><button class="btn g sm" data-a="closeEmp">إغلاق ✕</button></div>'+
       '<div class="muted">كود <bdi>'+esc(e.code)+'</bdi> · '+esc(e.job)+'</div>'+
       (isSupervisor(e)?('<div class="muted" style="margin-top:6px">سوبر فايزر — بيتابع: '+esc(myTeam(e).map(x=>x.name).join(' · ')||'لا أحد')+'</div>'):'')+
       '<div class="k" style="margin-top:14px">تقييم الموظف</div>'+
@@ -707,13 +710,15 @@ function viewPeople(pm){
       '<button class="btn g" data-a="resetPin" data-v="'+e.code+'">إعادة تعيين كلمة سر الموظف</button>'+
       '<div class="k" style="margin-top:16px">حضور وانصراف الموظف</div>'+
       attLog(e)+
+      '<label class="f" style="margin-top:10px"><span>اختر اليوم اللي عايز تسجّل فيه</span><input type="date" id="e_day" dir="ltr" value="'+(S.editDate||todayISO())+'" data-a="editDay"></label>'+
       '<div class="grid2" style="margin-top:10px">'+
-      '<label class="f"><span>حضور اليوم</span><input type="time" id="at_in" dir="ltr" value="'+(todayRec(e.code).in||'')+'"></label>'+
-      '<label class="f"><span>انصراف اليوم</span><input type="time" id="at_out" dir="ltr" value="'+(todayRec(e.code).out||'')+'"></label>'+
+      '<label class="f"><span>حضور ('+(S.editDate||todayISO())+')</span><input type="time" id="at_in" dir="ltr" value="'+((DB.attendance[(S.editDate||todayISO())+'_'+e.code]||{}).in||'')+'"></label>'+
+      '<label class="f"><span>انصراف ('+(S.editDate||todayISO())+')</span><input type="time" id="at_out" dir="ltr" value="'+((DB.attendance[(S.editDate||todayISO())+'_'+e.code]||{}).out||'')+'"></label>'+
       '</div>'+
       '<div style="display:flex;gap:8px;margin-top:8px">'+
       '<button class="btn p" style="flex:1" data-a="saveAtt" data-v="'+e.code+'">حفظ التسجيل</button>'+
       '<button class="btn g" style="flex:1" data-a="clearAtt" data-v="'+e.code+'">مسح تسجيل اليوم</button></div>'+
+      '</div></div>'+
       '<div style="display:flex;gap:8px"><button class="btn p" style="flex:1" data-a="saveEmp">حفظ</button><button class="btn g" style="flex:1" data-a="cancelEmp">إلغاء</button></div>'+
       '</div></div>';
   }
@@ -913,20 +918,21 @@ const ACT = {
     const e = empByCode(el.dataset.v); if(!e) return;
     const inV = (($('#at_in')||{}).value||'').trim();
     const outV = (($('#at_out')||{}).value||'').trim();
-    const rec = Object.assign({}, todayRec(e.code));
-    rec.date = todayISO(); rec.code = e.code;
+    const day = S.editDate || todayISO();
+    const rec = Object.assign({}, DB.attendance[day+'_'+e.code] || {date:day, code:e.code, in:null, out:null});
+    rec.date = day; rec.code = e.code; rec.by = (empByCode(S.emp)||{}).name || '';
     if(!inV && !outV){ S.err='اكتب وقت الحضور أو الانصراف.'; return render(); }
     if(inV){ rec.in = inV; rec.manualIn = true; }
     if(outV){ rec.out = outV; rec.manualOut = true; }
     DB.attendance[rec.date+'_'+rec.code] = rec;
     await persistAttendance(rec);
-    S.msg='تم تسجيل حضور/انصراف '+e.name+' يدويًا.'; S.err=null; render();
+    S.msg='تم تسجيل حضور/انصراف '+e.name+' يوم '+day+' يدويًا (إداري).'; S.err=null; render();
   },
   async clearAtt(el){
     const e = empByCode(el.dataset.v); if(!e) return;
-    const rec = todayRec(e.code);
-    await deleteAttendance({date:todayISO(), code:e.code});
-    S.msg='تم مسح تسجيل اليوم لـ '+e.name+'.'; S.err=null; render();
+    const day = S.editDate || todayISO();
+    await deleteAttendance({date:day, code:e.code});
+    S.msg='تم مسح تسجيل '+day+' لـ '+e.name+'.'; S.err=null; render();
   },
   async resetPin(el){
     const e = empByCode(el.dataset.v); if(!e) return;
@@ -1029,6 +1035,18 @@ const ACT = {
     await persistRequest(r); S.err=null; S.msg='تم إلغاء الاعتماد ورجوع الرصيد.'; render();
   },
   async reject(el){ await decide(el.dataset.v, false); },
+  async editDay(el){
+    S.editDate = el.value || todayISO();
+    const code = S.editCode;
+    if(code && DB.mode==='firebase'){
+      try{
+        const snap = await fb.db.collection('attendance').doc(S.editDate+'_'+code).get();
+        if(snap.exists) DB.attendance[S.editDate+'_'+code] = snap.data();
+      }catch(e){}
+    }
+    render();
+  },
+  closeEmp(){ S.editCode=null; S.editDate=null; render(); },
   async editEmp(el){ S.editCode = el.dataset.v; S.msg=null; render(); await loadAttendanceFor(el.dataset.v); if(S.editCode===el.dataset.v) render(); },
   cancelEmp(){ S.editCode=null; render(); },
   async saveEmp(){
