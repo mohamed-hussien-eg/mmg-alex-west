@@ -898,6 +898,9 @@ document.addEventListener('change', ev => {
     const saved = localStorage.getItem('mmg:session');
     if(saved && empByCode(saved)) S.emp = saved;
   } catch(e){}
+  if(S.emp && DB.mode==='firebase'){
+    Promise.all([loadAttendanceFor(S.emp), loadRequests()]).then(()=>{ if(S.emp) render(); }).catch(()=>{});
+  }
   render();
   setInterval(()=>{ if(S.emp && S.view==='attend') render(); }, 30000);
 })();
