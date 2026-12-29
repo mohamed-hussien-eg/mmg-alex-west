@@ -555,10 +555,13 @@ function empRows(list){
 }
 function viewFollow(){
   const today = todayISO();
-  const absent = DB.employees.filter(e=>{ const k=today+'_'+e.code; const r=DB.attendance[k]; return !(r&&r.in); });
-  const noReq = DB.employees.filter(e=>!DB.requests.some(r=>r.code===e.code && r.date===today));
-  return '<div class="card"><div style="display:flex;justify-content:space-between"><div style="font-weight:600">لم يسجّلوا حضورًا اليوم</div><span class="chip b">'+absent.length+' من '+DB.employees.length+'</span></div>'+empRows(absent)+'</div>'+
-   '<div class="card"><div style="display:flex;justify-content:space-between"><div style="font-weight:600">لم يقدّموا أي طلب اليوم</div><span class="chip b">'+noReq.length+' من '+DB.employees.length+'</span></div>'+empRows(noReq)+'</div>'+
+  const absent = DB.employees.filter(e=>{
+    const r = DB.attendance[today+'_'+e.code];
+    if(r && r.in) return false;
+    const hasReq = DB.requests.some(x=>x.code===e.code && x.date===today && isLive(x));
+    return !hasReq;
+  });
+  return '<div class="card"><div style="display:flex;justify-content:space-between"><div style="font-weight:600">لم يسجّلوا حضورًا ولم يقدّموا طلبًا اليوم (غيابي)</div><span class="chip b">'+absent.length+' من '+DB.employees.length+'</span></div>'+empRows(absent)+'</div>'+
    '<div class="muted" style="margin:8px 4px">تتحدث كل يوم. تظهر لمدير المشروع ومسؤول الموارد البشرية فقط.</div>';
 }
 
