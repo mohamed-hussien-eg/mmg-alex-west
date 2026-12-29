@@ -310,6 +310,7 @@ function approverFor(t){
   const e = c ? empByCode(c) : null;
   return e ? e.name : (empByCode(DB.settings.pmCode)||{}).name || 'مدير المشروع';
 }
+function isLive(r){ return r && r.status!=='canceled' && r.status!=='rejected'; }
 function approvedUse(empCode, field){
   return DB.requests.filter(r=>r.code===empCode && r.status==='approved')
     .reduce((s,r)=>{ const t=typeOf(r.type); if(t.bal!==field) return s; return s + (r.approvedDays!=null?r.approvedDays:r.days)*(r.type==='half'?.5:1); },0);
@@ -488,10 +489,11 @@ function viewAttend(emp){
 function viewRequests(emp){
   const t = typeOf(S.reqType);
   const mine = DB.requests.filter(r=>r.code===emp.code).slice().reverse();
-  const morningUsed = DB.requests.some(r=>r.code===emp.code && r.type==='morning' && (r.date||'').slice(0,7)===todayISO().slice(0,7) && r.status!=='rejected');
+  const morningUsed = DB.requests.some(r=>r.code===emp.code && r.type==='morning' && (r.date||'').slice(0,7)===todayISO().slice(0,7) && isLive(r));
+  const dayClosed = toMin(nowHM()) >= toMin('16:00');
   return '<div class="card"><div class="k">طلب جديد</div>'+
     '<div class="types" style="margin-top:8px">'+TYPES.map(x=>'<button class="type'+(S.reqType===x.id?' on':'')+'" data-a="reqType" data-v="'+x.id+'">'+x.name+'</button>').join('')+'</div>'+
-    '<div class="rule">'+esc(t.rule)+(t.onceMonth&&morningUsed?' · <b>استخدمت إذن هذا الشهر</b>':'')+'</div>'+
+    '<div class="rule">'+esc(t.rule)+(t.onceMonth&&morningUsed?' · <b>استخدمت إذن هذا الشهر</b>':'')+(dayClosed?' · <b>اليوم خلص — الطلبات دلوقتي لبكرة</b>':'')+'</div>'+
     '<div style="display:grid;gap:10px">'+
     '<label class="f"><span>التاريخ</span><input type="date" id="rdate" dir="ltr" min="'+todayISO()+'" value="'+todayISO()+'"></label>'+
     (t.hours?'':'<label class="f"><span>عدد الأيام</span><input type="number" id="rdays" min="1" step="0.5" dir="ltr" value="1"></label>')+
@@ -769,7 +771,8 @@ const ACT = {
     const fileEl = $('#rfile'); const fileName = fileEl && fileEl.files && fileEl.files[0] ? fileEl.files[0].name : null;
     S.err=null; S.msg=null;
     if(date < todayISO()){ S.err='التاريخ لازم يكون النهاردة أو بعده.'; return render(); }
-    if(DB.requests.some(r=>r.code===emp.code && r.date===date && r.status!=='rejected' && r.status!=='canceled')){ S.err='عندك طلب بالفعل لهذا اليوم — طلب واحد بس في اليوم.'; return render(); }
+    if(date===todayISO() && toMin(nowHM()) >= toMin('16:00')){ S.err='اليوم خلص — مفيش طلبات لنفس اليوم بعد 4:00 م. تقدر تقدّم لبكرة.'; return render(); }
+    if(DB.requests.some(r=>r.code===emp.code && r.date===date && isLive(r))){ S.err='عندك طلب بالفعل لهذا اليوم — طلب واحد بس في اليوم.'; return render(); }
     if(t.cutoff && date===todayISO() && toMin(nowHM()) > toMin(t.cutoff)){
       S.err='ميعاد التقديم خلص — العارضة لحد 9:00 ص، ونص اليوم لحد 12:00 م'; return render();
     }
@@ -781,7 +784,7 @@ const ACT = {
     if(!t.hours && (!days || days<=0)){ S.err='اكتب عدد الأيام.'; return render(); }
     if(t.file && !fileName){ S.err='الإجازة المرضية تحتاج صورة أو PDF للتقرير.'; return render(); }
     if(t.onceMonth){
-      const used = DB.requests.some(r=>r.code===emp.code && r.type==='morning' && (r.date||'').slice(0,7)===todayISO().slice(0,7) && r.status!=='rejected');
+      const used = DB.requests.some(r=>r.code===emp.code && r.type==='morning' && (r.date||'').slice(0,7)===todayISO().slice(0,7) && isLive(r));
       if(used){ S.err='الإذن الصباحي مرة واحدة في الشهر، وعندك طلب إذن هذا الشهر.'; return render(); }
     }
     if(t.bal==='bal' && (days*(S.reqType==='half'?0.5:1)) > leftOf(emp,'bal')){ S.err='الرصيد المتاح من الاعتيادية '+leftOf(emp,'bal')+' يوم فقط.'; return render(); }
@@ -794,12 +797,12 @@ const ACT = {
   async cancelReq(el){
     const r = DB.requests.find(x=>x.id===el.dataset.v); if(!r || r.status!=='pending') return;
     r.status='canceled'; r.canceledAt=new Date().toISOString();
-    await persistRequest(r); S.msg='تم إلغاء الطلب — تقدر تقدّم طلب تاني لنفس اليوم.'; render();
+    await persistRequest(r); S.err=null; S.msg='تم إلغاء الطلب — اليوم اتحرر والحصة رجعت. تقدر تقدّم طلب تاني لنفس اليوم قبل 4:00 م.'; render();
   },
   async undoApprove(el){
     const r = DB.requests.find(x=>x.id===el.dataset.v); if(!r) return;
     r.status='canceled'; r.canceledAt=new Date().toISOString();
-    await persistRequest(r); S.msg='تم إلغاء الاعتماد ورجوع الرصيد.'; render();
+    await persistRequest(r); S.err=null; S.msg='تم إلغاء الاعتماد ورجوع الرصيد.'; render();
   },
   async reject(el){ await decide(el.dataset.v, false); },
   async editEmp(el){ S.editCode = el.dataset.v; S.msg=null; render(); await loadAttendanceFor(el.dataset.v); if(S.editCode===el.dataset.v) render(); },
