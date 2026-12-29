@@ -437,7 +437,8 @@ function shell(inner){
   if(!emp) return head + inner;
   const who = isPM(emp)?'مدير المشروع':canApprove(emp)?'معتمد أجازات':canFollow(emp)?'متابعة يومية':'موظف';
   return head +
-    '<div class="who"><div><div class="n">'+esc(emp.name)+'</div><div class="m">كود '+esc(emp.code)+' · '+esc(emp.job)+'</div></div>'+
+    '<div class="who"><div><div class="n">'+esc(emp.name)+'</div><div class="m">كود '+esc(emp.code)+' · '+esc(emp.job)+'</div>'+
+    '<div class="m" style="font-size:11px;margin-top:2px;line-height:1.5">مدير الأقسام: لديهم صلاحية إعطاء الإجازة، وصلاحية الموافقة على الإجازة، ومتابعة موظفيهم</div></div>'+
     '<div style="display:flex;gap:8px;align-items:center"><span class="chip'+(who==='موظف'?'':' b')+'">'+who+'</span>'+
     '<button class="btn g sm" data-a="logout">خروج</button>'+
     (isStandalone()?'':'<button class="btn g sm" data-a="install">تثبيت التطبيق</button>')+'</div></div>'+
@@ -783,7 +784,7 @@ function viewPerms(){
   }
   h += (S.msg?'<div class="ok" style="margin-top:8px">'+esc(S.msg)+'</div>':'')+(S.err?'<div class="err" style="margin-top:8px">'+esc(S.err)+'</div>':'')+'</div>';
   h += permCards();
-  h += '<div class="muted" style="margin:8px 4px">مدير المشروع عنده كل الصلاحيات دايمًا. الموظف الواحد يتبع سوبر فايزر واحد بس — لو حطيته تحت واحد تاني بيتشال من الأول.</div>';
+  h += '<div class="muted" style="margin:8px 4px">مدير الأقسام: لديهم صلاحية إعطاء الإجازة، وصلاحية الموافقة على الإجازة، ومتابعة موظفيهم. الموظف الواحد يتبع سوبر فايزر واحد بس — لو حطيته تحت واحد تاني بيتشال من الأول.</div>';
   return h;
 }
 
