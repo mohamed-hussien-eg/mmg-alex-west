@@ -46,6 +46,7 @@ label.f{display:grid;gap:6px;font-size:12.5px;color:var(--ink2)}
 .btn{min-height:44px;border-radius:10px;padding:0 16px;border:1px solid transparent;font-size:14px;font-weight:600;cursor:pointer;background:#fff;color:var(--ink)}
 .btn.p{background:var(--blue);color:#fff}
 .btn.g{background:transparent;border-color:var(--hair)}
+.btn.check.late{background:var(--red)}
 .btn.check{background:var(--green);color:#fff;width:100%;min-height:52px;font-size:16px;margin-top:14px}
 .btn.out{background:var(--red);color:#fff;width:100%;min-height:52px;font-size:16px;margin-top:8px}
 .btn:disabled{opacity:.4;cursor:not-allowed}
@@ -380,6 +381,9 @@ async function loginStart(){
   if(!emp){ S.err='الكود الوظيفي غير موجود. راجع مدير المشروع.'; return render(); }
   if(!emp.active){ S.err='الحساب موقوف. كلّم مدير المشروع.'; return render(); }
   S.loginCode = emp.code;
+  if(!emp.pin && DB.mode==='firebase' && fb && fb.db){
+    try{ const snap = await withTimeout(fb.db.collection('employees').doc(emp.code).get(), 5000); if(snap.exists) Object.assign(emp, snap.data()); }catch(e){}
+  }
   let exists = !!emp.pin;
   if(DB.mode==='firebase' && fb && fb.auth && fb.auth.fetchSignInMethodsForEmail){
     try{ const m = await fb.auth.fetchSignInMethodsForEmail(emp.email); if(m && m.length) exists = true; }catch(e){}
@@ -528,14 +532,16 @@ function viewAttend(emp){
   const now = nowHM();
   const inFrom = DB.settings.checkInFrom, inTo = DB.settings.checkInTo;
   const outFrom = DB.settings.checkOutFrom, outTo = DB.settings.checkOutTo;
-  const inOpen = within(inFrom, inTo, now);
+  const onTime = within(inFrom, '08:15', now);
+  const lateWin = within('08:15', inTo, now);
+  const inOpen = onTime || lateWin;
   const outOpen = within(outFrom, outTo, now);
   const inDisabled = !!rec.in || !inOpen;
   const outDisabled = !!rec.out || !outOpen || !rec.in;
   return (isStandalone()?'':'<button class="btn installbar" data-a="install">⬇ تثبيت التطبيق على الموبايل</button>')+
     '<div class="card">'+
-    '<button class="btn check big" data-a="checkin"'+(inDisabled?' disabled':'')+'>'+(rec.in?'✓ الحضور اتسجل':'الحضور')+'</button>'+
-    '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.in?('حضورك: <b>'+rec.in+'</b>'):('الحضور من '+inFrom+' لـ '+inTo))+'</div>'+
+    '<button class="btn check big'+(lateWin&&!rec.in?' late':'')+'" data-a="checkin"'+(inDisabled?' disabled':'')+'>'+(rec.in?'✓ الحضور اتسجل':(lateWin?'الحضور متأخر':'الحضور'))+'</button>'+
+    '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.in?('حضورك: <b>'+rec.in+'</b>'+(rec.late?' <span class="pill no">متأخر</span>':'')):(lateWin?'أنت في فترة التأخير — التسجيل هيتم بعلامة «متأخر».':('الحضور من '+inFrom+' لـ 08:15')))+'</div>'+
     '<button class="btn out big" data-a="checkout" style="margin-top:14px"'+(outDisabled?' disabled':'')+'>'+(rec.out?'✓ الانصراف اتسجل':'الانصراف')+'</button>'+
     '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.out?('انصرافك: <b>'+rec.out+'</b>'):(rec.in?('الانصراف من '+outFrom+' لـ '+outTo):'لازم تسجّل حضور الأول'))+'</div>'+
     (S.err?'<div class="err" style="margin-top:12px">'+esc(S.err)+'</div>':'')+
@@ -678,6 +684,12 @@ function viewFollow(){
     return !hasReq;
   });
   return '<div class="card"><div style="display:flex;justify-content:space-between"><div style="font-weight:600">لم يسجّلوا حضورًا ولم يقدّموا طلبًا اليوم (غيابي)</div><span class="chip b">'+absent.length+' من '+DB.employees.length+'</span></div>'+empRows(absent)+'</div>'+
+   (function(){ const late = DB.employees.filter(e=>{ const r=DB.attendance[today+'_'+e.code]; return r && r.in && r.late; });
+      return late.length ? '<div class="card"><div style="display:flex;justify-content:space-between"><div style="font-weight:600">حضروا متأخرًا اليوم</div><span class="chip b">'+late.length+'</span></div>'+
+        '<div class="tblwrap" style="margin-top:8px"><table><thead><tr><th>#</th><th>الاسم</th><th>الوظيفة</th><th>الكود</th><th>وقت الحضور</th></tr></thead><tbody>'+
+        late.map((e,i)=>{ const r=DB.attendance[today+'_'+e.code]; return '<tr><td>'+(i+1)+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.job)+'</td><td dir="ltr">'+esc(e.code)+'</td><td dir="ltr"><span class="pill no">'+esc(r.in)+' متأخر</span></td></tr>'; }).join('')+
+        '</tbody></table></div></div>' : '';
+    })()+
    '<div class="muted" style="margin:8px 4px">تتحدث كل يوم. تظهر لمدير المشروع ومسؤول الموارد البشرية فقط.</div>';
 }
 
@@ -740,7 +752,7 @@ function attLog(emp){
   const days=[];
   for(let i=0;i<7;i++){ const d=new Date(); d.setDate(d.getDate()-i); const iso=todayISO(d); const r=DB.attendance[iso+'_'+emp.code]; days.push({iso, r:r||null}); }
   return '<div class="tblwrap" style="margin-top:8px"><table><thead><tr><th>التاريخ</th><th>حضور</th><th>انصراف</th><th></th></tr></thead><tbody>'+
-    days.map(d=>'<tr><td dir="ltr">'+d.iso+'</td><td>'+(d.r&&d.r.in?d.r.in:'—')+'</td><td>'+(d.r&&d.r.out?d.r.out:'—')+'</td><td>'+(d.r&&(d.r.manualIn||d.r.manualOut)?'<span class="pill">إداري</span>':'')+'</td></tr>').join('')+
+    days.map(d=>'<tr><td dir="ltr">'+d.iso+'</td><td>'+(d.r&&d.r.in?d.r.in:'—')+'</td><td>'+(d.r&&d.r.out?d.r.out:'—')+'</td><td>'+(d.r&&d.r.late?'<span class="pill no">متأخر</span> ':'')+(d.r&&(d.r.manualIn||d.r.manualOut)?'<span class="pill">إداري</span>':'')+'</td></tr>').join('')+
     '</tbody></table></div>';
 }
 
@@ -975,11 +987,13 @@ const ACT = {
       const d = distanceM(p.lat,p.lng,s.lat,s.lng);
       S.geo = {lat:p.lat,lng:p.lng,dist:d,acc:p.acc,inside:d<=s.radius};
       if(!S.geo.inside){ S.msg=null; S.err='أنت بره اللوكيشن'; return render(); }
-      if(!within(DB.settings.checkInFrom, DB.settings.checkInTo, nowHM())){ S.msg=null; S.err='الوقت مش وقت الحضور — الحضور من '+DB.settings.checkInFrom+' لـ '+DB.settings.checkInTo; return render(); }
+      const tnow = nowHM();
+      if(!within(DB.settings.checkInFrom, DB.settings.checkInTo, tnow)){ S.msg=null; S.err='الوقت مش وقت الحضور — الحضور من '+DB.settings.checkInFrom+' لـ '+DB.settings.checkInTo; return render(); }
       const rec = todayRec(emp.code);
       if(rec.in) return;
-      rec.in = nowHM(); rec.inLat=p.lat; rec.inLng=p.lng; rec.inDist=d;
-      await persistAttendance(rec); S.msg='حضورك اتسجل الساعة '+rec.in; S.err=null;
+      rec.in = tnow; rec.inLat=p.lat; rec.inLng=p.lng; rec.inDist=d;
+      rec.late = within('08:15', DB.settings.checkInTo, tnow);
+      await persistAttendance(rec); S.msg=(rec.late?'تم الحضور متأخر — الساعة ':'حضورك اتسجل الساعة ')+rec.in; S.err=null;
     }catch(e){ S.err = e.message; }
     render();
   },
