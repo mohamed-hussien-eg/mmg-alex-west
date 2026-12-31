@@ -533,7 +533,7 @@ function viewAttend(emp){
   const inFrom = DB.settings.checkInFrom, inTo = DB.settings.checkInTo;
   const outFrom = DB.settings.checkOutFrom, outTo = DB.settings.checkOutTo;
   const onTime = within(inFrom, '08:15', now);
-  const lateWin = within('08:15', inTo, now);
+  const lateWin = within('08:15', '11:59', now);
   const inOpen = onTime || lateWin;
   const outOpen = within(outFrom, outTo, now);
   const inDisabled = !!rec.in || !inOpen;
@@ -541,7 +541,7 @@ function viewAttend(emp){
   return (isStandalone()?'':'<button class="btn installbar" data-a="install">⬇ تثبيت التطبيق على الموبايل</button>')+
     '<div class="card">'+
     '<button class="btn check big'+(lateWin&&!rec.in?' late':'')+'" data-a="checkin"'+(inDisabled?' disabled':'')+'>'+(rec.in?'✓ الحضور اتسجل':(lateWin?'الحضور متأخر':'الحضور'))+'</button>'+
-    '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.in?('حضورك: <b>'+rec.in+'</b>'+(rec.late?' <span class="pill no">متأخر</span>':'')):(lateWin?'أنت في فترة التأخير — التسجيل هيتم بعلامة «متأخر».':('الحضور من '+inFrom+' لـ 08:15')))+'</div>'+
+    '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.in?('حضورك: <b>'+rec.in+'</b>'+(rec.late?' <span class="pill no">متأخر</span>':'')):(lateWin?'أنت في فترة التأخير — التسجيل هيتم بعلامة «متأخر» لحد 11:59.':('الحضور من '+inFrom+' لـ 08:15')))+'</div>'+
     '<button class="btn out big" data-a="checkout" style="margin-top:14px"'+(outDisabled?' disabled':'')+'>'+(rec.out?'✓ الانصراف اتسجل':'الانصراف')+'</button>'+
     '<div class="muted" style="margin-top:6px;text-align:center">'+(rec.out?('انصرافك: <b>'+rec.out+'</b>'):(rec.in?('الانصراف من '+outFrom+' لـ '+outTo):'لازم تسجّل حضور الأول'))+'</div>'+
     (S.err?'<div class="err" style="margin-top:12px">'+esc(S.err)+'</div>':'')+
@@ -988,11 +988,11 @@ const ACT = {
       S.geo = {lat:p.lat,lng:p.lng,dist:d,acc:p.acc,inside:d<=s.radius};
       if(!S.geo.inside){ S.msg=null; S.err='أنت بره اللوكيشن'; return render(); }
       const tnow = nowHM();
-      if(!within(DB.settings.checkInFrom, DB.settings.checkInTo, tnow)){ S.msg=null; S.err='الوقت مش وقت الحضور — الحضور من '+DB.settings.checkInFrom+' لـ '+DB.settings.checkInTo; return render(); }
+      if(!within(DB.settings.checkInFrom, '11:59', tnow)){ S.msg=null; S.err='الوقت مش وقت الحضور — الحضور من '+DB.settings.checkInFrom+' لـ 08:15، والتأخير لحد 11:59.'; return render(); }
       const rec = todayRec(emp.code);
       if(rec.in) return;
       rec.in = tnow; rec.inLat=p.lat; rec.inLng=p.lng; rec.inDist=d;
-      rec.late = within('08:15', DB.settings.checkInTo, tnow);
+      rec.late = within('08:15', '11:59', tnow);
       await persistAttendance(rec); S.msg=(rec.late?'تم الحضور متأخر — الساعة ':'حضورك اتسجل الساعة ')+rec.in; S.err=null;
     }catch(e){ S.err = e.message; }
     render();
